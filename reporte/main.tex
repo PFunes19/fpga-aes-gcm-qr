@@ -169,7 +169,6 @@ FPGA$\rightarrow$ESP32 & \texttt{'P'} + 1 + 16 & 18 & Estado + mensaje \\
 \end{table}
 
 \subsection{Módulos en Verilog}
-% OJO: la segunda frase de este parrafo es casi igual al texto anterior (IA); reescribela con tus palabras.
 Todo el proceso del cifrado, la codificación y la generación del código QR se implementaron en hardware, en 17 archivos de Verilog. Los módulos se organizan en cinco grupos, resumidos en la Tabla~\ref{tab:modulos}, y cada uno sigue una misma lógica: un pulso de \texttt{start} inicia la operación, la señal \texttt{busy} permanece activa mientras se procesa y un pulso de \texttt{done} indica que el resultado es válido.
 
 \subsubsection{Criptografía}
@@ -185,10 +184,8 @@ Los módulos de Base64 siguen el estándar RFC 4648~\cite{rfc4648} y trabajan co
 \subsubsection{QR}
 \texttt{qr\_data\_encode} agarra los 60 caracteres de Base64 y los modifica en un formato del estándar QR para su lectura (cabecera, longitud, 60 caracteres, bits de terminación, bits de relleno) para completar hasta 64 codewords.
 
-% OJO: este parrafo es casi palabra por palabra el texto anterior (IA); reescribelo con tus palabras.
 \texttt{qr\_rs\_encoder} calcula la corrección de errores Reed-Solomon en GF(256) con el polinomio \texttt{0x11D}, un campo distinto del que usa AES (\texttt{0x11B}). Divide los 64 bytes en dos bloques de 32 y calcula para cada uno con 18 bytes de corrección. Luego intercala los dos bloques byte por byte en zig-zag y entrega 100 codewords en 1\,219 ciclos.
 
-% OJO: la ultima oracion ("Por cada mascara recorre...") es casi igual al texto anterior (IA).
 \texttt{qr\_matrix} construye la cuadrícula de $33\times33$. Dibuja los patrones fijos. Prueba las 8 máscaras y con un sistema de penalización evalúa cada una y se queda con la de menor penalización. El cálculo de la penalización N3 se adaptó de la biblioteca de Project Nayuki (MIT)~\cite{nayuki_qr}. Ocupa unos 28\,257 ciclos, cerca del 95\,\% del tiempo total de cifrado, porque no solo arma la matriz: tiene que calificarla 8 veces. Recorre la matriz completa tres veces por cada máscara, un módulo por ciclo: una para aplicarla y armar la candidata, y dos para calcular la penalización por filas y columnas.
 
 Reed-Solomon y el intercalado son lo que permite leer el código aunque la cámara no lo capture perfecto. Gracias a los 18 bytes de corrección, el teléfono puede reconstruir el mensaje aunque algunos módulos se lean mal por reflejos de la pantalla o la cámara no esté enfocada. Como los bytes de los dos bloques quedan alternados en la matriz, si hay un daño solo en una parte en específico, como una mancha, se reparte entre ambos bloques en lugar de caer completo en uno solo, y así ninguno supera su capacidad de corrección.
@@ -198,7 +195,6 @@ El módulo \texttt{vga\_qr\_display} muestra la matriz QR en un monitor VGA de $
 
 \subsubsection{TOP}
 Los módulos \texttt{uart\_rx}, \texttt{uart\_tx} y \texttt{uart\_command\_port} implementan la comunicación entre la ESP32 y la FPGA tal cual como se describió en la sección anterior. Sobre los módulos anteriores, hay dos controladores que encadenan los procesos de cada uno. \texttt{crypto\_qr\_controller} encadena AES-GCM, Base64 y la generación del QR, y completa un cifrado en 29\,798 ciclos (unos 1.19~ms). \texttt{crypto\_decrypt\_controller} hace el camino inverso: decodifica el Base64, ejecuta \texttt{aes\_gcm} con \texttt{decrypt} = 1 y solo entrega el mensaje cuando la etiqueta es válida, todo en 317 ciclos (unos 12.7~$\mu$s).
-% OJO: desde aqui hasta el final el estilo no es el tuyo (venia con formato Markdown, comillas «», rayas largas). Reescribelo con tus palabras.
 Cada controlador cuenta con su propia instancia de \texttt{aes\_gcm}. Todo esto se integra mediante \texttt{de10lite\_top} a través de una máquina de estados que procesa un comando a la vez (Fig.~\ref{fig:fsm}). En el estado \texttt{S\_IDLE}, el sistema espera una solicitud: una trama \texttt{E} o la pulsación del botón KEY1 para iniciar el cifrado, o si no una trama \texttt{D} para iniciar el descifrado. La interfaz UART tiene prioridad sobre el botón. Al aceptar una solicitud, el sistema confirma si lo recibió, activa el controlador correspondiente y realiza una transición al estado \texttt{S\_ENC} o \texttt{S\_DEC}, donde espera hasta recibir (\texttt{done}). Después, prepara la respuesta, una trama \texttt{C} o \texttt{P}, pasa al estado \texttt{S\_RESP} hasta que la UART completa su transmisión y, finalmente, regresa al estado \texttt{S\_IDLE}. El módulo TOP también incrementa el contador de nonce con cada operación de cifrado, actualiza los indicadores LED de estado y muestra el número de mensaje y la máscara seleccionada en los visualizadores HEX. Si llega un comando mientras la máquina de estados (FSM) se encuentra ocupada, el comando se descarta.
 
 \begin{table}[!t]
