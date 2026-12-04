@@ -22,6 +22,11 @@ CARPETAS
                                     armar el Atajo del iPhone.
                    vga_frame_simulado.png  como se ve la pantalla (simulada).
 
+  asic\            layout en SkyWater 130 nm con OpenLane: asic_top.v,
+                   config.json y capturas del layout. Ver asic\LEEME_asic.md.
+
+  reporte\         reporte IEEE (reporte.pdf) y sus fuentes LaTeX.
+
 ORDEN SUGERIDO
 
   1. Quartus: crear proyecto (10M50DAF484C7G), agregar quartus\*.v y el .sdc,
@@ -35,7 +40,11 @@ ORDEN SUGERIDO
 ESTADO
 
   Simulado y verificado: todo el RTL de la FPGA (cifrado, descifrado,
-  QR, VGA, UART).
-  Probado en la placa: compilacion en Quartus con el .sdc, ESP32 real por
-  UART (cifrar desde la pagina, descifrar OK / RECHAZADO).
-  Pendiente: QR en monitor VGA y lectura con el Atajo del iPhone.
+  QR, VGA, UART), incluidos los rechazos T y B.
+  Probado en la placa: compilacion en Quartus con el .sdc y los pines
+  (74 % de LE, Fmax 35.12 MHz), cifrar desde la pagina, mismo mensaje
+  dos veces (QR distinto), KEY1, QR en el monitor VGA y lectura con el
+  Atajo del iPhone (estado K, OK).
+  Solo en simulacion: los rechazos T (Base64 alterado) y B (Base64
+  invalido) no se probaron en la placa por falta de tiempo.
+  ASIC: layout en SKY130 con DRC 0 y LVS correcto (asic\LEEME_asic.md).

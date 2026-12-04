@@ -143,11 +143,14 @@ Las dos primeras tardan unos 3 minutos cada una.
 Icarus avisa que uart_rx.v y uart_tx.v no declaran `timescale; es
 inofensivo y Quartus lo ignora.
 
-8. LO QUE NO SE HA VERIFICADO
+8. ESTADO DE LA VERIFICACION
 
-  - Primera compilacion en Quartus (21.1.1, 50 MHz, sin .sdc ni pines):
-    38,250 de 49,760 LE (77 %); tiempos NO cumplian 50 MHz. Se paso a
-    25 MHz; falta recompilar con el .sdc y los pines para confirmarlo.
-  - Funcionamiento en la placa, lectura del QR con el celular y conexion
-    real con la ESP32.
-  - Firmware de la ESP32 y Atajo del iPhone: pendientes.
+  - Quartus 21.1.1 con el .sdc y los pines: 37,071 de 49,760 LE (74 %),
+    20,712 registros, Fmax 35.12 MHz (Slow 1200 mV 85 C). Cumple los
+    25 MHz con margen. (La primera compilacion a 50 MHz, sin .sdc, no
+    cumplia tiempos; por eso se bajo a 25 MHz.)
+  - En la placa: cifrar desde la pagina, mismo mensaje dos veces (QR
+    distinto), KEY1, QR en el monitor VGA, conexion real con la ESP32
+    y lectura con el Atajo del iPhone (estado K, OK).
+  - Solo en simulacion: los rechazos T (Base64 alterado) y B (Base64
+    invalido) no se probaron en la placa.
