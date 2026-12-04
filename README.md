@@ -22,6 +22,7 @@ ESP32 --Wi-Fi--> PC / iPhone muestran el resultado
 | `simulacion/` | Bancos de prueba (Icarus Verilog / Active-HDL) y vectores OpenSSL. No van a Quartus. |
 | `esp32/` | Sketch de Arduino para ESP32 WROOM-32 y script de carga. |
 | `documentacion/` | Guías (LEEME), captura simulada del VGA. |
+| `reporte/` | Reporte IEEE: `reporte.pdf` y sus fuentes LaTeX (`main.tex`, `refs.bib`, `figuras/`). `main_en.tex` es una copia en inglés. |
 
 Empieza por `LEEME.txt` y `documentacion/LEEME_top.txt`.
 

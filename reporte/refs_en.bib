@@ -1,0 +1,169 @@
+% Referencias en BibTeX; el estilo IEEEtran las pone en formato IEEE.
+% Solo aparecen en el PDF las que cites en el texto con \cite{clave}.
+% Revisa cada una (autor, año, URL) antes de entregar.
+
+% ---------------- Criptografía y codificación ----------------
+@techreport{fips197,
+  author      = {{National Institute of Standards and Technology}},
+  title       = {Advanced Encryption Standard ({AES})},
+  institution = {NIST},
+  type        = {Federal Information Processing Standards Publication},
+  number      = {FIPS 197},
+  year        = {2001},
+  note        = {Updated in 2023 (FIPS 197-upd1)}
+}
+
+@techreport{sp80038d,
+  author      = {M. Dworkin},
+  title       = {Recommendation for Block Cipher Modes of Operation: {Galois/Counter Mode (GCM)} and {GMAC}},
+  institution = {NIST},
+  type        = {Special Publication},
+  number      = {800-38D},
+  year        = {2007}
+}
+
+@misc{mcgrew_gcm,
+  author       = {D. A. McGrew and J. Viega},
+  title        = {The {Galois/Counter Mode} of Operation ({GCM})},
+  howpublished = {Submission to NIST},
+  year         = {2005}
+}
+
+@misc{rfc4648,
+  author       = {S. Josefsson},
+  title        = {The {Base16}, {Base32}, and {Base64} Data Encodings},
+  howpublished = {IETF RFC 4648},
+  year         = {2006},
+  url          = {https://www.rfc-editor.org/rfc/rfc4648}
+}
+
+@misc{iso18004,
+  author       = {{ISO/IEC}},
+  title        = {Information technology -- Automatic identification and data capture techniques -- {QR Code} bar code symbology specification},
+  howpublished = {ISO/IEC 18004:2015 standard},
+  year         = {2015}
+}
+
+@misc{nayuki_qr,
+  author       = {{Project Nayuki}},
+  title        = {{QR Code} generator library},
+  howpublished = {GitHub repository, MIT license},
+  url          = {https://github.com/nayuki/QR-Code-generator},
+  note         = {Version 1.8.0. Reference for the N3 penalty calculation in \texttt{qr\_matrix.v}}
+}
+
+@misc{openssl,
+  author       = {{The OpenSSL Project}},
+  title        = {{OpenSSL}: Cryptography and {SSL/TLS} Toolkit},
+  url          = {https://www.openssl.org}
+}
+
+% ---------------- Hardware y herramientas ----------------
+@manual{de10lite,
+  author       = {{Terasic Inc.}},
+  title        = {{DE10-Lite} User Manual},
+  organization = {Terasic},
+  url          = {https://www.terasic.com.tw}
+}
+
+@manual{esp32,
+  author       = {{Espressif Systems}},
+  title        = {{ESP32} Series Datasheet},
+  organization = {Espressif Systems},
+  url          = {https://www.espressif.com}
+}
+
+@manual{quartus,
+  author       = {{Intel Corporation}},
+  title        = {Intel {Quartus} Prime Lite Edition User Guide},
+  organization = {Intel},
+  url          = {https://www.intel.com}
+}
+
+@manual{activehdl,
+  author       = {{Aldec Inc.}},
+  title        = {{Active-HDL}: {FPGA} Design and Simulation},
+  organization = {Aldec},
+  url          = {https://www.aldec.com/en/products/fpga_simulation/active-hdl}
+}
+
+@misc{iverilog,
+  author       = {S. Williams},
+  title        = {Icarus {Verilog}},
+  url          = {https://steveicarus.github.io/iverilog/}
+}
+
+% ---------------- Flujo ASIC ----------------
+@inproceedings{openlane,
+  author    = {M. Shalan and T. Edwards},
+  title     = {Building {OpenLANE}: A 130nm {OpenROAD}-based Tapeout-Proven Flow},
+  booktitle = {Proc. IEEE/ACM International Conference on Computer-Aided Design (ICCAD)},
+  year      = {2020}
+}
+
+@inproceedings{openroad,
+  author    = {T. Ajayi and others},
+  title     = {Toward an Open-Source Digital Flow: First Learnings from the {OpenROAD} Project},
+  booktitle = {Proc. 56th ACM/IEEE Design Automation Conference (DAC)},
+  year      = {2019}
+}
+
+@misc{sky130,
+  author       = {{Google} and {SkyWater Technology}},
+  title        = {{SkyWater} {SKY130} Open Source {PDK}},
+  url          = {https://github.com/google/skywater-pdk}
+}
+
+@misc{yosys,
+  author       = {C. Wolf},
+  title        = {Yosys Open {SYnthesis} Suite},
+  url          = {https://yosyshq.net/yosys/}
+}
+
+% ---------------- Contexto: residuos ----------------
+@misc{lgpgir,
+  author       = {{Congreso de la Unión (Mexico)}},
+  title        = {Ley General para la Prevención y Gestión Integral de los Residuos},
+  howpublished = {Diario Oficial de la Federación},
+  year         = {2003}
+}
+
+@misc{nom052,
+  author       = {{SEMARNAT}},
+  title        = {{NOM-052-SEMARNAT-2005}: Que establece las características, el procedimiento de identificación, clasificación y los listados de los residuos peligrosos},
+  howpublished = {Diario Oficial de la Federación},
+  year         = {2006}
+}
+
+% ---------------- Estado del arte ----------------
+@inproceedings{lemsitzer2007,
+  author    = {S. Lemsitzer and J. Wolkerstorfer and N. Felber and M. Braendli},
+  title     = {Multi-gigabit {GCM-AES} Architecture Optimized for {FPGAs}},
+  booktitle = {Cryptographic Hardware and Embedded Systems -- {CHES} 2007},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {4727},
+  pages     = {227--238},
+  publisher = {Springer},
+  year      = {2007},
+  doi       = {10.1007/978-3-540-74735-2_16}
+}
+
+@inproceedings{zhou2007,
+  author    = {G. Zhou and H. Michalik and L. Hinsenkamp},
+  title     = {Efficient and High-Throughput Implementations of {AES-GCM} on {FPGAs}},
+  booktitle = {Proc. International Conference on Field-Programmable Technology (FPT)},
+  pages     = {185--192},
+  year      = {2007},
+  doi       = {10.1109/FPT.2007.4439248}
+}
+
+@article{takhar2021,
+  author  = {S. S. Takhar and K. Liyanage},
+  title   = {Transforming product labels using digital technologies to enable enhanced traceability and management of hazardous chemicals},
+  journal = {International Journal of Supply Chain and Operations Resilience},
+  volume  = {5},
+  number  = {1},
+  pages   = {27--59},
+  year    = {2021},
+  doi     = {10.1504/IJSCOR.2021.115550}
+}

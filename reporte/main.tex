@@ -1,0 +1,511 @@
+% ===================================================================
+% Reporte del proyecto final - Sistemas Embebidos (UDLAP)
+% Plantilla IEEE (IEEEtran, conferencia). Compilar en Overleaf:
+%   Menu > Compiler: pdfLaTeX. Archivo principal: main.tex
+%
+% Las marcas \pendiente{...} salen en ROJO en el PDF: son los lugares
+% donde tienes que escribir tu texto. Borra cada marca al terminar.
+% Las tablas ya tienen los datos reales del proyecto; revisalas.
+% ===================================================================
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-noshorthands]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+% Marca visible para lo que falta escribir
+\newcommand{\pendiente}[1]{\textcolor{red}{[#1]}}
+
+% Figura que todavia no existe: dibuja un recuadro en su lugar
+\newcommand{\figuraopcional}[2]{%
+  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}%
+  {\fbox{\parbox[c][30mm][c]{#2}{\centering\color{red}\small Falta: \texttt{\detokenize{#1}}}}}}
+
+\begin{document}
+
+% -------------------------------------------------------------------
+\title{{Sistema de trazabilidad de residuos peligrosos mediante etiquetas QR cifradas en FPGA}}
+
+\author{\IEEEauthorblockN{{Patricio Funes San Martín}}
+\IEEEauthorblockA{Sistemas Embebidos, Universidad de las Américas Puebla\\
+{patricio.funessn@udlap.mx}}}
+
+\maketitle
+
+% -------------------------------------------------------------------
+\begin{abstract}
+Las etiquetas impresas y los códigos QR convencionales que identifican los residuos peligrosos pueden leerse, modificarse o reemplazarse sin que se note, lo que compromete la trazabilidad de estos materiales y la seguridad de quienes los manejan. Este trabajo propone un sistema de etiquetado en el que los datos de cada lote se almacenan en un código QR cifrado y autenticado, generado y verificado completamente en hardware. El sistema se implementó en una FPGA MAX 10 de la tarjeta DE10-Lite, que realiza el cifrado AES-128-GCM, la codificación Base64, la generación de un código QR versión 4-M con corrección Reed-Solomon y su visualización en un monitor VGA. Una ESP32 funciona como puente entre la FPGA y una red Wi-Fi local, a través de la cual un iPhone escanea la etiqueta y la envía de vuelta para su verificación. El diseño ocupa el 74\,\% de los elementos lógicos de la FPGA y se llevó además a un layout en la tecnología SKY130, sin violaciones de DRC y con LVS correcto. Los resultados muestran que es posible proteger la confidencialidad y la integridad de las etiquetas de residuos con un sistema compacto, verificable sin conexión a internet.
+\end{abstract}
+
+\begin{IEEEkeywords}
+FPGA, AES-GCM, código QR, trazabilidad, residuos peligrosos, SKY130.
+\end{IEEEkeywords}
+
+% -------------------------------------------------------------------
+\section{Introducción}
+El manejo de residuos peligrosos implica riesgos para la salud y el ambiente cuando no se identifican correctamente. Un residuo mal etiquetado puede provocar intoxicaciones del personal que lo trata, reacciones peligrosas si se almacena junto a otro residuo incompatible, y contaminación de suelo y agua si no termina en un sitio adecuado. Por ello, en México, la Ley General para la Prevención y Gestión Integral de los Residuos (LGPGIR)~\cite{lgpgir} y su Reglamento obligan a los generadores a identificar y clasificar sus residuos, a etiquetar los envases con información como el nombre del residuo y sus características de peligrosidad, y a documentar su traslado mediante un manifiesto. La NOM-052-SEMARNAT-2005~\cite{nom052} establece el procedimiento para identificar y clasificar estos residuos.
+
+Sin embargo, la información de una etiqueta impresa o de un código QR convencional puede leerla cualquier persona, y también puede modificarse o reemplazarse sin que nadie lo note: basta con imprimir una etiqueta nueva o generar otro código con datos diferentes. Cuando se mueven residuos peligrosos, una etiqueta falsificada podría ocultar el tipo real del residuo o su peso, con las consecuencias de seguridad y legales que eso implica.
+
+Para atender este problema, en este trabajo se propone un sistema de etiquetado en el que los datos de cada lote se cifran y autentican con AES-128-GCM y se almacenan en un código QR, de modo que solo el sistema puede leer su contenido y cualquier alteración se puede detectar. Todo el procesamiento, desde el cifrado hasta la generación del código y la verificación, se implementa en una FPGA, y la comunicación con el teléfono que escanea la etiqueta se realiza mediante una red inalámbrica local.
+
+El objetivo general de este trabajo es diseñar e implementar en una FPGA un sistema que genere y verifique etiquetas QR cifradas y autenticadas para la trazabilidad de residuos peligrosos. Para lograrlo, se plantean cinco objetivos específicos: primero, implementar en hardware el cifrado y la autenticación AES-128-GCM; segundo, generar en la FPGA un código QR versión 4-M que pueda leerse con un teléfono y mostrarlo en un monitor VGA; tercero, detectar y rechazar las etiquetas alteradas o con formato inválido sin revelar su contenido; cuarto, comunicar la FPGA con el teléfono a través de una red inalámbrica local, mediante una ESP32 y un protocolo UART; y quinto, obtener un layout del diseño en la tecnología SKY130 que cumpla las verificaciones de DRC y LVS.
+
+El resto del documento se organiza de la siguiente manera. La Sección~II presenta los fundamentos y los trabajos relacionados. La Sección~III describe la metodología: la arquitectura del sistema, el formato del paquete y el protocolo, los módulos en Verilog y la estrategia de evaluación. La Sección~IV presenta los casos de estudio; la Sección~V, los resultados de simulación, de recursos, del prototipo físico y del layout; la Sección~VI, la comparación con otros trabajos; y la Sección~VII, las conclusiones y el trabajo futuro.
+
+% -------------------------------------------------------------------
+\section{Estado del arte}
+El estándar AES, publicado por el NIST en FIPS 197~\cite{fips197}, define un cifrador por bloques de 16 bytes con llaves de 128, 192 o 256 bits; este trabajo utiliza la versión de 128 bits. Por sí solo, AES garantiza la confidencialidad del mensaje, pero no permite detectar si alguien lo modificó. Para ello se utiliza el modo de operación GCM, definido en SP 800-38D~\cite{sp80038d}, que se monta sobre AES y realiza dos funciones a la vez: cifra el mensaje en modo contador y calcula, mediante GHASH, una etiqueta de autenticación que cambia si se altera un solo bit. A cambio, exige que el nonce nunca se repita con la misma llave. Por su parte, el código QR está definido en la norma ISO/IEC 18004~\cite{iso18004}, que establece versiones de distintos tamaños, desde $21\times21$ hasta $177\times177$ módulos (la versión 4 mide $33\times33$), y cuatro niveles de corrección de errores (L, M, Q y H) basados en Reed-Solomon, que permiten leer el código aunque esté parcialmente dañado. Sin embargo, un QR convencional no protege su contenido: cualquiera puede leerlo, copiarlo o generar otro con datos diferentes.
+
+La implementación de AES-GCM en FPGA se ha estudiado para aplicaciones de alta velocidad. Lemsitzer et al.~\cite{lemsitzer2007} exploraron distintas arquitecturas de GCM-AES en una FPGA Xilinx Virtex-4 FX100, con rutas de datos de 128, 64, 32 y 16 bits y cuatro diseños de multiplicador (dos bit-paralelos, uno digit-serial y uno híbrido), compatibles con llaves de 128, 192 y 256 bits, y alcanzaron 15.3~Gb/s. De manera similar, Zhou et al.~\cite{zhou2007} presentaron implementaciones eficientes y de alto rendimiento de AES-GCM en FPGA. En ambos casos, el objetivo es maximizar el throughput del núcleo criptográfico para canales de comunicación. Este trabajo tiene un objetivo distinto: integrar en un mismo chip un sistema completo y compacto, que además del cifrado incluye la codificación Base64, la generación del código QR, la salida VGA y la comunicación UART. Como la velocidad no es crítica para una persona que escanea un paquete, se eligió el multiplicador más pequeño posible, que procesa un bit por ciclo, y aun así el cifrado completo toma 1.19~ms.
+
+En el ámbito de la trazabilidad, Takhar y Liyanage~\cite{takhar2021} abordan el problema de la recolección manual de información sobre químicos peligrosos en los productos, un proceso lento que depende de datos de múltiples proveedores. Su propuesta utiliza etiquetas inteligentes, como códigos de barras, QR y RFID, para identificar los químicos de forma automática y en tiempo real, junto con una red colaborativa para compartir los datos entre empresas. Su propuesta se enfoca en digitalizar y compartir la información, mientras que este trabajo se centra en proteger la etiqueta misma: un QR cifrado y autenticado que puede verificarse en una red local, sin conexión a internet.
+
+La Tabla~\ref{tab:comparacion} resume esta comparación. Una etiqueta impresa o un QR con texto plano pueden leerse sin red, pero cualquiera puede ver su contenido o reemplazarlos sin que se note. Un código de barras ligado a una base de datos tiene que tomar la información de un servidor, por lo que su seguridad depende de él y requiere conexión, un enfoque cercano al de~\cite{takhar2021}. Las etiquetas RFID o NFC varían según el chip: las más económicas no tienen seguridad y todas requieren un lector especial. Un QR firmado digitalmente detecta alteraciones, pero su contenido sigue siendo visible y su verificación se realiza en software. El sistema propuesto combina confidencialidad, detección de alteraciones y verificación local, con todo el procesamiento en la FPGA. Aun así, como se discute en los casos de estudio, no puede detectar que un QR auténtico se copie a otro paquete.
+
+\begin{table}[!t]
+\caption{Comparación cualitativa con soluciones de etiquetado}
+\label{tab:comparacion}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Solución & Confid. & Detecta & Verifica & Procesa \\
+         &         & alteración & sin internet & \\
+\midrule
+Etiqueta impresa          & No       & No       & Sí & --- \\
+QR con texto plano        & No       & No       & Sí & --- \\
+Código de barras + BD     & Parcial  & Depende  & No & Servidor \\
+RFID / NFC                & Variable & Variable & Sí & Lector \\
+QR firmado (software)     & No       & Sí       & Sí & Software \\
+\textbf{Este trabajo}     & \textbf{Sí} & \textbf{Sí} & \textbf{Sí}$^{*}$ & \textbf{FPGA} \\
+\bottomrule
+\multicolumn{5}{@{}l}{\scriptsize $^{*}$Red local propia de la ESP32, sin conexión a internet.}
+\end{tabular}
+\end{table}
+
+% -------------------------------------------------------------------
+\section{Metodología}
+
+\subsection{Arquitectura del sistema}
+El sistema emplea dos tarjetas para su funcionamiento junto con un teléfono, un monitor y una PC. El núcleo del sistema consiste en una tarjeta DE10-Lite, con FPGA MAX10 10M50DAF484C7G~\cite{de10lite}, la cual realiza todo el proceso de cifrado y descifrado, además de generar el código QR. Asimismo, se utiliza una ESP32-WROOM-32~\cite{esp32} que funciona para establecer la comunicación con la FPGA y transmitirle los datos a cifrar o descifrar como se muestra en la Fig.~\ref{fig:bloques}.
+
+Ambas tarjetas se interconectan mediante un enlace de comunicación UART (Tabla~\ref{tab:protocolo}) configurado a 115200 baudios con formato 8N1 (8 bits de datos, sin paridad y 1 bit de parada), usando jumpers entre los puertos GPIO17 (TX2) a D0 y GPIO16 (RX2) a D1 con tierra común. La ESP32 genera un punto de acceso Wi-Fi local y gestiona un servidor web HTTP, mientras que un monitor VGA conectado a la FPGA permite visualizar la matriz del código QR generado.
+
+Al recibir el texto plano a cifrar, la FPGA lo manda al módulo de AES-128-GCM~\cite{fips197,sp80038d}. En este proceso, únicamente se cifra el mensaje; la etiqueta de autenticación se calcula sobre el texto cifrado resultante. La FPGA almacena una llave fija de 128 bits con fines demostrativos y genera un vector de inicialización o nonce de 12 bytes (96 bits), compuesto por 8 bytes fijos \texttt{de1011fe00000000} concatenados con 4 bytes procedentes de un contador de 32 bits que se incrementa con cada mensaje cifrado. Posteriormente, se conforma un paquete binario de 44 bytes (Tabla~\ref{tab:paquete}) que contiene el texto cifrado junto con el nonce y la etiqueta de autenticación en claro. Este paquete se codifica en Base64~\cite{rfc4648} para obtener 60 caracteres de texto ASCII, facilitando su procesamiento en el código QR, el teléfono y la página web. Después, tras calcular el código de corrección de errores Reed-Solomon, se genera la estructura de un código QR versión 4-M~\cite{iso18004} (dimensiones de $33\times33$ módulos). En esta etapa se evalúan las 8 máscaras estándar para seleccionar la de menor penalización, desplegando la matriz resultante en el monitor VGA.
+
+El flujo completo de comunicación sigue la trayectoria: la PC envía el texto por medio de la página web a la ESP32, y ésta lo transmite por UART a la FPGA. Para la lectura del código QR se utiliza un dispositivo móvil (iPhone) mediante la aplicación Atajos, la cual captura la imagen del código y envía los datos cifrados por Wi-Fi hacia la ESP32 vía HTTP. Cuando la FPGA recibe la información Base64 desde la ESP32 por UART, inicia la fase de descifrado. En primer lugar, se aplican algoritmos de decodificación Base64 para recuperar los 44 bytes binarios. Con la llave almacenada y el nonce recibido, la FPGA calcula de nuevo la etiqueta sobre el texto cifrado y la compara con la etiqueta adjunta. Si coinciden, se valida la autenticidad y se entrega el mensaje descifrado; si no coinciden, no se revela el mensaje y se notifica el fallo mediante códigos de estado y la activación de LEDs (LEDR2 para operación correcta, LEDR3 para etiqueta inválida y LEDR4 para error en el formato Base64). El resultado final se reenvía por UART a la ESP32 y se visualiza tanto en la plataforma web como en el iPhone.
+
+La ESP32 actúa exclusivamente como canal de paso entre el teléfono y la FPGA, gestionando la transferencia tanto del mensaje a cifrar como del mensaje descifrado. Dicho módulo no efectúa operaciones de cifrado ni descifrado, no almacena la llave de seguridad ni participa en la generación del código QR. La plataforma web alojada en la ESP32 permite redactar el mensaje a cifrar directamente desde una PC y visualizar el registro completo de resultados.
+
+Al presionar el botón KEY1 en la placa DE10-Lite, se ejecuta el proceso de cifrado y la generación del código QR utilizando un mensaje predeterminado estructurado como \texttt{DE10-Lite SW=xyz}, donde xyz representa la lectura en formato hexadecimal del estado de los 10 interruptores. Esta función opera de manera independiente de la ESP32, aunque el mensaje cifrado también se retransmite por UART para la web.
+
+\begin{figure*}[!t]
+\centering
+\input{figuras/diagrama_bloques}
+\caption{Diagrama de bloques del sistema.}
+\label{fig:bloques}
+\end{figure*}
+
+\subsection{Formato del paquete y protocolo}
+El paquete con el código cifrado está conformado por 3 partes, la primera son 12 bytes del nonce, la segunda, el texto cifrado conformado por 16 bytes y la tercera, la etiqueta también con 16 bytes. Juntos forman 44 bytes en total (Tabla~\ref{tab:paquete}). El nonce va primero porque al descifrar es lo primero que se necesita para recalcular el flujo de llave y la máscara. Luego estos 44 bytes se convierten en los 60 caracteres Base64.
+
+El nonce nunca se puede repetir para diferentes mensajes con la misma llave, ya que pueden ocurrir dos cosas: la primera es que, si se usa la misma llave y el mismo nonce, sale el mismo flujo de llave, entonces, si se hace $cifrado1 \oplus cifrado2$, el flujo de llave se cancela y queda $mensaje1 \oplus mensaje2$. Cualquier persona podría revelar los dos mensajes solo con conocer o adivinar uno de ellos. La segunda es que al comparar las dos etiquetas se cancela la máscara y con eso el atacante puede despejar $H$ (la subllave de autenticación que se usa para calcular la etiqueta y es la misma para todos los nonces) y así fabricar sus propios mensajes cifrados con etiquetas válidas para que la FPGA los lea y pasen como originales~\cite{sp80038d,mcgrew_gcm}. 
+
+Al ser un prototipo demostrativo, cada vez que se reinicia la FPGA el contador del nonce vuelve a 0, por lo que los nonces se repiten para diferentes mensajes. Es una limitación conocida del prototipo.
+
+El protocolo entre la ESP32 y la FPGA usa cuatro tipos de trama, cada una identificada por una letra inicial. Para pedir un cifrado, la ESP32 manda una trama \texttt{E} seguida de los 16 bytes del mensaje (17 bytes en total). La FPGA cifra, muestra el QR en pantalla y contesta con una trama \texttt{C} seguida de los 60 caracteres Base64 que lleva ese QR (61 bytes); esta respuesta también se envía cuando el cifrado se inicia con el botón KEY1. Para descifrar, la ESP32 manda una trama \texttt{D} con los 60 caracteres que leyó el celular (61 bytes), y la FPGA responde con una trama \texttt{P} que lleva un byte de estado y 16 bytes de resultado (18 bytes en total). El estado puede ser \texttt{K} si la etiqueta es correcta, y entonces siguen los 16 bytes del mensaje original; \texttt{T} si la etiqueta no coincide porque el paquete fue alterado; o \texttt{B} si el Base64 es inválido. En estos dos últimos casos, los 16 bytes se envían en cero (Tabla~\ref{tab:protocolo}).
+
+Se establecieron 115200 baudios porque cada byte son 10 bits en la línea (inicio + 8 de dato + paro), a esa velocidad, cada bit dura 8.7 $\mu$s y cada byte 87 $\mu$s, por lo que tarda aproximadamente 5.3 ms cada trama de 61 bytes. A comparación que si se pone a 9600 baudios cada bit toma 104 $\mu$s y cada byte 1.04 ms por lo que cada trama toma aproximadamente 64 ms, lo que es unas 12 veces más lento. Con el reloj de 25 MHz sale \texttt{CLKS\_PER\_BIT} = 25 000 000 / 115 200 $\approx$ 217 ciclos. El redondeo deja un error de apenas 0.006\,\%, muy por debajo de lo que tolera una UART (Tabla~\ref{tab:uart}).
+
+El módulo \texttt{uart\_command\_port} comprueba si el primer byte que llega no es \texttt{E} ni \texttt{D}, lo ignora y sigue esperando el inicio de una trama válida. Una vez dentro de una trama, el contador \texttt{idle\_count} mide cuánto tiempo pasa sin recibir un byte. Si llega a \texttt{UART\_TIMEOUT} (1 250 000 ciclos, o sea 50 ms a 25 MHz), el módulo pone \texttt{in\_frame} en 0 y descarta la trama incompleta. También la descarta si un byte llega con el bit de paro en 0: en ese caso \texttt{uart\_rx} marca \texttt{frame\_error} y espera a que la línea vuelva a 1 antes de escuchar otra vez. Además, si llega una trama completa mientras la anterior todavía no se atiende, la recibe pero la desecha. En todos estos casos la FPGA no envía ninguna respuesta, así que la ESP32 lo detecta con su propio tiempo de espera de 1 s. Por otro lado, una trama que llega completa pero con contenido incorrecto no se descarta en la UART, sino más adelante: en una trama \texttt{D}, \texttt{base64\_decode} rechaza los caracteres inválidos y la FPGA responde \texttt{B}, y si el Base64 es válido pero fue alterado, la etiqueta no coincide y responde \texttt{T}. En una trama \texttt{E} no hay forma de detectar basura, porque cualquier combinación de 16 bytes es un mensaje válido, así que simplemente se cifra.
+
+
+\begin{table}[!t]
+\caption{Formato del paquete cifrado}
+\label{tab:paquete}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Campo & Bytes & Contenido \\
+\midrule
+Nonce (IV)        & 12 & \texttt{de1011fe00000000} $\Vert$ contador \\
+Texto cifrado     & 16 & AES-128-GCM del mensaje \\
+Etiqueta (tag)    & 16 & Autenticación GCM \\
+\midrule
+Paquete           & 44 & $\rightarrow$ Base64: 60 caracteres \\
+Código QR         & --- & Versión 4, nivel M, modo byte, 33$\times$33 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\caption{Tramas UART entre la ESP32 y la FPGA (115\,200 baud, 8N1)}
+\label{tab:protocolo}
+\centering
+\footnotesize
+\begin{tabular}{@{}llrl@{}}
+\toprule
+Sentido & Trama & Bytes & Significado \\
+\midrule
+ESP32$\rightarrow$FPGA & \texttt{'E'} + 16    & 17 & Cifrar mensaje \\
+FPGA$\rightarrow$ESP32 & \texttt{'C'} + 60    & 61 & Base64 del QR \\
+ESP32$\rightarrow$FPGA & \texttt{'D'} + 60    & 61 & Descifrar Base64 \\
+FPGA$\rightarrow$ESP32 & \texttt{'P'} + 1 + 16 & 18 & Estado + mensaje \\
+\bottomrule
+\multicolumn{4}{@{}l}{\scriptsize Estado: \texttt{K} = correcto, \texttt{T} = etiqueta incorrecta, \texttt{B} = Base64 inválido.}
+\end{tabular}
+\end{table}
+
+\subsection{Módulos en Verilog}
+% OJO: la segunda frase de este parrafo es casi igual al texto anterior (IA); reescribela con tus palabras.
+Todo el proceso del cifrado, la codificación y la generación del código QR se implementaron en hardware, en 17 archivos de Verilog. Los módulos se organizan en cinco grupos, resumidos en la Tabla~\ref{tab:modulos}, y cada uno sigue una misma lógica: un pulso de \texttt{start} inicia la operación, la señal \texttt{busy} permanece activa mientras se procesa y un pulso de \texttt{done} indica que el resultado es válido.
+
+\subsubsection{Criptografía}
+Los cuatro módulos de cifrado están organizados en capas. \texttt{aes\_gcm} es el controlador de la sección que une los 3 submódulos: \texttt{aes128\_core}, que cifra un bloque de 16 bytes con AES-128 según FIPS 197~\cite{fips197}, \texttt{gf128\_mult}, que multiplica dos números de 128 bits en el campo de Galois GF($2^{128}$) y \texttt{ghash} usa la multiplicación de \texttt{gf128\_mult} para calcular la huella del texto cifrado con la fórmula $Y_i = (Y_{i-1} \oplus X_i)\cdot H$. El núcleo se usa 3 veces, para generar tanto la subllave $H = \mathrm{AES}_K(0^{128})$, como la máscara $\mathrm{AES}_K(\textit{nonce}\Vert\texttt{00000001})$ y el flujo de llave $\mathrm{AES}_K(\textit{nonce}\Vert\texttt{00000002})$. El mismo módulo cifra o descifra.
+
+El multiplicador procesa un bit por ciclo y no los 128 de golpe porque hacerlo de golpe requeriría un circuito combinacional que ocuparía muchos recursos de la tarjeta y obligaría a bajar más la frecuencia del reloj. En la versión actual, el mismo circuito se reutiliza 128 veces y representan apenas 5.12~$\mu$s a 25~MHz que termina siendo imperceptible.
+
+\texttt{aes\_gcm} está hecho a la medida del prototipo, por lo que solo acepta mensajes de 16 bytes de largo, un nonce de 12 bytes y la etiqueta de 16 bytes, por lo que no puede manejar datos adicionales de autenticación. El prototipo no funciona para mensajes de longitud variable.
+
+\subsubsection{Base64}
+Los módulos de Base64 siguen el estándar RFC 4648~\cite{rfc4648} y trabajan con longitud fija. El codificador convierte los 44 bytes en 60 caracteres y el decodificador lo contrario. Como ya se ha mencionado, como el paquete de bytes no cambia de longitud, no se añadió un comprobador de longitud en estos módulos al recibir estrictamente la misma longitud y después enviar la cantidad exacta de bytes. Ambos módulos procesan un grupo de 3 bytes y los convierten a 4 grupos de 6 bits que corresponde a 4 caracteres, luego suma el inicio del rango correspondiente de su carácter ASCII (\texttt{A}, \texttt{a} o \texttt{0}) y el decodificador hace lo inverso, de 4 caracteres pasa a 3 bytes. Además si el decodificador encuentra un carácter fuera del rango del alfabeto, marca un error que produce el estado \texttt{B}.
+
+\subsubsection{QR}
+\texttt{qr\_data\_encode} agarra los 60 caracteres de Base64 y los modifica en un formato del estándar QR para su lectura (cabecera, longitud, 60 caracteres, bits de terminación, bits de relleno) para completar hasta 64 codewords.
+
+% OJO: este parrafo es casi palabra por palabra el texto anterior (IA); reescribelo con tus palabras.
+\texttt{qr\_rs\_encoder} calcula la corrección de errores Reed-Solomon en GF(256) con el polinomio \texttt{0x11D}, un campo distinto del que usa AES (\texttt{0x11B}). Divide los 64 bytes en dos bloques de 32 y calcula para cada uno con 18 bytes de corrección. Luego intercala los dos bloques byte por byte en zig-zag y entrega 100 codewords en 1\,219 ciclos.
+
+% OJO: la ultima oracion ("Por cada mascara recorre...") es casi igual al texto anterior (IA).
+\texttt{qr\_matrix} construye la cuadrícula de $33\times33$. Dibuja los patrones fijos. Prueba las 8 máscaras y con un sistema de penalización evalúa cada una y se queda con la de menor penalización. El cálculo de la penalización N3 se adaptó de la biblioteca de Project Nayuki (MIT)~\cite{nayuki_qr}. Ocupa unos 28\,257 ciclos, cerca del 95\,\% del tiempo total de cifrado, porque no solo arma la matriz: tiene que calificarla 8 veces. Recorre la matriz completa tres veces por cada máscara, un módulo por ciclo: una para aplicarla y armar la candidata, y dos para calcular la penalización por filas y columnas.
+
+Reed-Solomon y el intercalado son lo que permite leer el código aunque la cámara no lo capture perfecto. Gracias a los 18 bytes de corrección, el teléfono puede reconstruir el mensaje aunque algunos módulos se lean mal por reflejos de la pantalla o la cámara no esté enfocada. Como los bytes de los dos bloques quedan alternados en la matriz, si hay un daño solo en una parte en específico, como una mancha, se reparte entre ambos bloques en lugar de caer completo en uno solo, y así ninguno supera su capacidad de corrección.
+
+\subsubsection{VGA}
+El módulo \texttt{vga\_qr\_display} muestra la matriz QR en un monitor VGA de $640\times480$ a 60~Hz, con un reloj de píxel de 25~MHz. Para escalar la matriz, el código se dibuja con 41 módulos por lado: los 33 del QR más 4 de margen en cada orilla. Cada módulo se amplía a un cuadro de $11\times11$ píxeles, así que la imagen completa mide $451\times451$ píxeles y queda centrada en la pantalla. El margen de 4 módulos blancos alrededor del código lo exige el estándar QR: le permite a la cámara distinguir dónde termina el código y dónde empieza, y así localizar los cuadros de posición de las esquinas.
+
+\subsubsection{TOP}
+Los módulos \texttt{uart\_rx}, \texttt{uart\_tx} y \texttt{uart\_command\_port} implementan la comunicación entre la ESP32 y la FPGA tal cual como se describió en la sección anterior. Sobre los módulos anteriores, hay dos controladores que encadenan los procesos de cada uno. \texttt{crypto\_qr\_controller} encadena AES-GCM, Base64 y la generación del QR, y completa un cifrado en 29\,798 ciclos (unos 1.19~ms). \texttt{crypto\_decrypt\_controller} hace el camino inverso: decodifica el Base64, ejecuta \texttt{aes\_gcm} con \texttt{decrypt} = 1 y solo entrega el mensaje cuando la etiqueta es válida, todo en 317 ciclos (unos 12.7~$\mu$s).
+% OJO: desde aqui hasta el final el estilo no es el tuyo (venia con formato Markdown, comillas «», rayas largas). Reescribelo con tus palabras.
+Cada controlador cuenta con su propia instancia de \texttt{aes\_gcm}. Todo esto se integra mediante \texttt{de10lite\_top} a través de una máquina de estados que procesa un comando a la vez (Fig.~\ref{fig:fsm}). En el estado \texttt{S\_IDLE}, el sistema espera una solicitud: una trama \texttt{E} o la pulsación del botón KEY1 para iniciar el cifrado, o si no una trama \texttt{D} para iniciar el descifrado. La interfaz UART tiene prioridad sobre el botón. Al aceptar una solicitud, el sistema confirma si lo recibió, activa el controlador correspondiente y realiza una transición al estado \texttt{S\_ENC} o \texttt{S\_DEC}, donde espera hasta recibir (\texttt{done}). Después, prepara la respuesta, una trama \texttt{C} o \texttt{P}, pasa al estado \texttt{S\_RESP} hasta que la UART completa su transmisión y, finalmente, regresa al estado \texttt{S\_IDLE}. El módulo TOP también incrementa el contador de nonce con cada operación de cifrado, actualiza los indicadores LED de estado y muestra el número de mensaje y la máscara seleccionada en los visualizadores HEX. Si llega un comando mientras la máquina de estados (FSM) se encuentra ocupada, el comando se descarta.
+
+\begin{table}[!t]
+\caption{Resumen de los módulos en Verilog}
+\label{tab:modulos}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{31mm}p{37mm}r@{}}
+\toprule
+Módulo & Función & Ciclos \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Criptografía}} \\
+\texttt{aes128\_core}  & AES-128, una ronda por ciclo & 10 \\
+\texttt{gf128\_mult}   & Producto en GF($2^{128}$), 1 bit/ciclo & 128 \\
+\texttt{ghash}         & $Y_i=(Y_{i-1}\oplus X_i)\cdot H$ & 130 \\
+\texttt{aes\_gcm}      & Cifra/descifra y verifica etiqueta & 300 \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Base64}} \\
+\texttt{base64\_encode} & 44 bytes $\rightarrow$ 60 caracteres & 15 \\
+\texttt{base64\_decode} & 60 caracteres $\rightarrow$ 44 bytes & 15 \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Código QR}} \\
+\texttt{qr\_data\_encode} & Modo byte y relleno a 64 codewords & --- \\
+\texttt{qr\_rs\_encoder}  & Reed-Solomon e intercalado (100 cw) & 1\,219 \\
+\texttt{qr\_matrix}       & Matriz $33\times33$ y 8 máscaras & 28\,257 \\
+\texttt{qr\_generator}    & Coordina las tres etapas & 29\,480 \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Video}} \\
+\texttt{vga\_qr\_display} & VGA 640$\times$480, módulos de 11 px & --- \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Comunicación y control}} \\
+\texttt{uart\_rx} / \texttt{uart\_tx} & UART 115\,200 baud, 8N1 & --- \\
+\texttt{uart\_command\_port}      & Arma tramas y envía respuestas & --- \\
+\texttt{crypto\_qr\_controller}   & GCM $\rightarrow$ Base64 $\rightarrow$ QR & 29\,798 \\
+\texttt{crypto\_decrypt\_controller} & Base64$^{-1}$ $\rightarrow$ GCM$^{-1}$ & 317 \\
+\texttt{de10lite\_top}            & FSM, reloj, reset, LEDs y HEX & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\figuraopcional{figuras/fsm_top.png}{\columnwidth}
+\caption{Máquina de estados de \texttt{de10lite\_top}, obtenida con el State Machine Viewer de Quartus.}
+\label{fig:fsm}
+\end{figure}
+
+\subsection{Herramientas}
+Las herramientas principales que fueron empleadas para desarrollar el proyecto se pueden observar en la Tabla~\ref{tab:herramientas}.
+% Opcional: 1 o 2 oraciones tuyas justificando las herramientas (por que simular antes de la placa, por que OpenLane/SKY130).
+
+\begin{table}[!t]
+\caption{Herramientas utilizadas en el proyecto}
+\label{tab:herramientas}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{30mm}p{52mm}@{}}
+\toprule
+Herramienta & Uso \\
+\midrule
+Intel Quartus Prime Lite~\cite{quartus} & Síntesis, asignación de pines, análisis de tiempos y programación de la FPGA \\
+Aldec Active-HDL~\cite{activehdl} & Simulación de los módulos en Verilog \\
+Arduino IDE + ESP32~\cite{esp32} & Programación de la ESP32: servidor web y puente UART \\
+Atajos (iOS) & Lectura del QR con la cámara y envío por HTTP \\
+OpenLane + SKY130~\cite{openlane,sky130} & Flujo RTL a GDSII para el layout del circuito \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Estrategia de evaluación}
+La verificación se llevó a cabo por etapas, de modo que cualquier error apareciera donde fuera más fácil de localizar: primero, se probó cada módulo mediante entornos de simulación~\cite{activehdl}; después, se verificó el sistema completo transmitiendo tramas de datos bit a bit a través de UART, emulando el comportamiento de la ESP32; finalmente, el código se probó en el hardware real. Se escaneó el código mostrado en el hardware utilizando un iPhone. También se pusieron a prueba escenarios con errores provocados deliberadamente: un carácter alterado (\texttt{T}), un carácter no válido (\texttt{B}), una clave incorrecta, así como el cifrado del mismo mensaje en dos ocasiones, lo cual debería dar lugar a un código QR distinto cada vez.
+
+% -------------------------------------------------------------------
+\section{Casos de estudio}
+El sistema se planteó basándose en un contexto real enfocado en el traslado de residuos peligrosos entre un centro generador, que prepara y envía los lotes, y un centro receptor, que los recibe para su tratamiento. En el centro generador, el operador captura los datos de cada lote en la página web; luego, la FPGA cifra el mensaje y genera el código QR, que se imprime y se coloca en el paquete antes de enviarse. Al llegar, el personal receptor escanea la etiqueta con el teléfono, la FPGA comprueba la autenticidad y les manda los datos, y luego el personal se encarga de que los datos concuerden con los parámetros físicos del paquete. En este prototipo la misma tarjeta realiza ambas tareas. En una implementación real, cada centro contaría con su propia tarjeta y la llave debería compartirse de forma segura.
+
+Cada mensaje sigue el formato de la Tabla~\ref{tab:casos}, por ejemplo \texttt{RP-0427 T3 125kg}, donde \texttt{RP-0427} es el folio del lote (\texttt{RP} indica residuo peligroso y \texttt{RS}, residuo sólido urbano, como prueba de que el sistema también sirve para otro tipo de residuos), \texttt{T3} es el tipo de residuo según una clasificación interna (\texttt{T1} biológico-infeccioso, \texttt{T2} químicos y solventes, \texttt{T3} pilas y baterías, \texttt{T4} aceite usado y \texttt{T5} electrónicos) y \texttt{125kg} es el peso, escrito siempre con tres dígitos. El mensaje mide exactamente 16 bytes, que es el tamaño de un bloque de AES. Un registro completo de trazabilidad también debería incluir la fecha y los centros de origen y destino; sin embargo, estos campos no caben en un bloque de 16 bytes, por lo que su incorporación se plantea como trabajo futuro. La página rechaza los mensajes de más de 16 bytes y completa con espacios los más cortos.
+
+Se analizaron cinco escenarios. Si un paquete es auténtico, al escanearlo, el teléfono muestra \texttt{OK} junto con los datos, los cuales deben coincidir con los del lote físico. Si se altera aunque sea un solo carácter del código QR, la etiqueta no coincide, lo que da lugar a un estado de \texttt{RECHAZADO} (estado \texttt{T}) sin revelar el contenido. Si se escanea un código que no es del sistema, la ESP32 lo rechaza si no tiene una longitud de 60 caracteres, y la FPGA devuelve un estado de \texttt{RECHAZADO} (estado \texttt{B}) si contiene caracteres que no pertenecen al alfabeto Base64. Si un mismo lote se cifra dos veces, se generan dos códigos QR distintos, ya que el contador del nonce aumenta con cada operación de cifrado. Por último, si se copia un código QR auténtico y se coloca en un paquete diferente, el sistema devuelve \texttt{OK} dado que la etiqueta es válida, a pesar de que los datos no correspondan con el contenido real del paquete. Por eso, el receptor debe comparar toda la información recibida con el lote físico.
+
+\begin{table}[!t]
+\caption{Mensajes de prueba (16 bytes)}
+\label{tab:casos}
+\centering
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Mensaje & Contenido \\
+\midrule
+\texttt{RP-0427 T3 125kg} & Peligroso, pilas y baterías, 125 kg \\
+\texttt{RP-0428 T1 040kg} & Peligroso, biológico-infeccioso, 40 kg \\
+\texttt{RP-0429 T2 210kg} & Peligroso, químicos y solventes, 210 kg \\
+\texttt{RP-0430 T4 075kg} & Peligroso, aceite usado, 75 kg \\
+\texttt{RP-0431 T5 012kg} & Peligroso, electrónicos, 12 kg \\
+\texttt{RS-1030 BA 850kg} & Sólido urbano, basura común, 850 kg \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% -------------------------------------------------------------------
+\section{Resultados}
+
+\subsection{Simulación}
+Todos los bancos de prueba se ejecutaron sin errores (Tabla~\ref{tab:pruebas}). El entorno \texttt{tb\_crypto\_decrypt\_controller} evaluó 19 vectores de OpenSSL~\cite{openssl}, validando el descifrado auténtico y el rechazo ante un cambio de carácter (\texttt{T}), un carácter fuera del alfabeto (\texttt{B}) o llaves erróneas. También confirmó que se ignoran solicitudes cuando el módulo está ocupado y que el reset cancela operaciones en curso, logrando 77 de 77 comprobaciones exitosas.
+
+Por su parte, \texttt{tb\_de10lite\_uart} simuló la comunicación con la ESP32 enviando y decodificando tramas UART a 115\,200 baudios. Con esto se verificó el cifrado, el descifrado válido e inválido (con estados \texttt{K}, \texttt{T} y \texttt{B}), el descarte de bytes basura o tramas incompletas y el cifrado con KEY1.
+
+Finalmente, \texttt{tb\_de10lite\_top} comprobó que el QR generado con KEY1 coincidiera, que el contador del nonce avanzara con cada cifrado y que el reset lo reiniciara. Además, reconstruyó un cuadro VGA a partir de las señales de salida (Fig.~\ref{fig:vga}), con 800$\times$525 píxeles totales, así como la correspondencia exacta de los 640$\times$480 píxeles visibles. Asimismo, la matriz y la máscara de \texttt{qr\_generator} coincidieron en 5 de 5 pruebas con un generador independiente en JavaScript.
+
+\begin{table}[!t]
+\caption{Verificación}
+\label{tab:pruebas}
+\centering
+\footnotesize
+\begin{tabular}{@{}p{30mm}p{34mm}l@{}}
+\toprule
+Prueba & Qué verifica & Resultado \\
+\midrule
+\texttt{tb\_de10lite\_uart} & Protocolo UART bit a bit: E$\rightarrow$C, D$\rightarrow$P (K, T, B), tramas basura e incompletas, KEY1 & Pasa \\
+\texttt{tb\_crypto\_decrypt\_controller} & 19 vectores de OpenSSL: válidos, alterados, Base64 inválido y llave equivocada & Pasa (77/77) \\
+\texttt{tb\_de10lite\_top} & Cuadro VGA completo, KEY1, antirrebote, nonce y reset & Pasa \\
+\texttt{asic\_top} + \texttt{tb\_de10lite\_uart} & Top del ASIC igual al de la FPGA & Pasa \\
+QR en JavaScript vs.\ \texttt{qr\_generator.v} & 5 textos: matriz y máscara & 5/5 iguales \\
+\midrule
+Placa: cifrar desde la página & Flujo completo E$\rightarrow$C & Pasa \\
+Placa: mismo mensaje dos veces & QR distinto (nonce y máscara) & Pasa \\
+Placa: descifrar QR auténtico & Estado \texttt{K} & Pasa \\
+Placa: Base64 alterado & Estado \texttt{T} (rechazo) & Solo en simulación \\
+Placa: Base64 inválido & Estado \texttt{B} (rechazo) & Solo en simulación \\
+Placa: KEY1 & QR por VGA y trama \texttt{C} a la página & Pasa \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.8\columnwidth]{figuras/vga_frame_simulado.png}
+\caption{Cuadro VGA obtenido en simulación.}
+\label{fig:vga}
+\end{figure}
+
+\subsection{Latencia}
+La Tabla~\ref{tab:latencia} muestra que el módulo que más tiempo consume es \texttt{qr\_matrix}, el cual requiere 28\,257 ciclos (1.13~ms), lo que equivale aproximadamente al 95\,\% del tiempo total de cifrado. Esto se debe a que, para seleccionar la máscara óptima, el sistema construye y evalúa la matriz completa ocho veces, una iteración por ciclo, aplicando reglas de penalización por filas y columnas. En comparación, todo el componente criptográfico de \texttt{aes\_gcm} solo requiere 300 ciclos (12~$\mu$s), apenas el 1\,\% del total, mientras que el proceso completo de descifrado finaliza en 317 ciclos (12.7~$\mu$s), ya que no requiere la generación de un código QR. Además, el cuello de botella del sistema no está en la FPGA, sino en la comunicación. Como se observa en la Tabla~\ref{tab:uart}, de los aproximadamente 7.96~ms necesarios para un proceso de cifrado completo, la FPGA solo representa 1.19~ms; el resto corresponde a la transmisión por UART, debido principalmente a la respuesta \texttt{C} de 61 bytes (5.3~ms).
+
+\begin{table}[!t]
+\caption{Latencia por módulo a 25~MHz (de la simulación)}
+\label{tab:latencia}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Módulo & Ciclos & Tiempo \\
+\midrule
+\texttt{aes128\_core} (1 bloque)        & 10      & 0.40~$\mu$s \\
+\texttt{gf128\_mult}                    & 128     & 5.12~$\mu$s \\
+\texttt{ghash} (por bloque)             & 130     & 5.20~$\mu$s \\
+\texttt{aes\_gcm}                       & 300     & 12.00~$\mu$s \\
+\texttt{base64\_encode} / \texttt{decode} & 15    & 0.60~$\mu$s \\
+\texttt{qr\_rs\_encoder}                & 1\,219  & 48.76~$\mu$s \\
+\texttt{qr\_matrix} (8 máscaras)        & 28\,257 & 1.130~ms \\
+\texttt{qr\_generator}                  & 29\,480 & 1.179~ms \\
+\midrule
+Cifrado completo (\texttt{crypto\_qr\_controller})       & 29\,798 & 1.192~ms \\
+Descifrado completo (\texttt{crypto\_decrypt\_controller}) & 317   & 12.68~$\mu$s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\caption{Tiempo de transmisión UART (calculado, 10 bits por byte)}
+\label{tab:uart}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Operación & Bytes & Tiempo \\
+\midrule
+Trama \texttt{E} / respuesta \texttt{C} & 17 / 61 & 1.48 / 5.30~ms \\
+Trama \texttt{D} / respuesta \texttt{P} & 61 / 18 & 5.30 / 1.56~ms \\
+\midrule
+Cifrar (UART + FPGA)    & --- & $\approx$7.96~ms \\
+Descifrar (UART + FPGA) & --- & $\approx$6.87~ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Recursos en la FPGA}
+En la Tabla~\ref{tab:recursos} se resumen los recursos del diseño, que ocupa cerca del 74\,\% de los elementos lógicos de la MAX 10, es decir, casi tres cuartas partes de la FPGA. Casi todo este espacio se reparte en tres cosas: las S-box, el módulo \texttt{qr\_matrix} y los buses de 128 bits de la parte criptográfica. Como cada núcleo AES lleva 20 copias de la S-box para hacer una ronda por ciclo, y tanto el cifrado como el descifrado tienen su propia copia de \texttt{aes\_gcm}, se tienen 40 S-box hechas a pura lógica. \texttt{qr\_matrix} guarda varias matrices de 1\,089 bits (la original, la candidata y la mejor) y lee varios bits vecinos al mismo tiempo para calcular las penalizaciones.
+
+Esto explica los 20\,712 registros usados: además de los buses de 128 bits, la matriz QR se copia varias veces en su camino hacia la salida VGA, y la UART usa buffers de 480 y 488 bits para armar tramas y respuestas. Todo se armó con lógica y registros porque las S-box se escribieron con \texttt{case} y las matrices necesitan leer muchos bits en un solo ciclo, algo que las memorias internas no permiten porque entregan muy pocos bits a la vez.
+
+Por último, Quartus reporta una frecuencia máxima de 35.12~MHz, lo que da una ruta crítica de unos 28.5~ns. Como el sistema corre a 25~MHz (40~ns por ciclo), va bien, con unos 11.5~ns de margen.
+
+\begin{table}[!t]
+\caption{Recursos en la MAX 10 (10M50DAF484C7G)}
+\label{tab:recursos}
+\centering
+\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+Recurso & Uso \\
+\midrule
+Elementos lógicos (LE) & 37\,071 / 49\,760 (74\,\%) \\
+Registros              & 20\,712 \\
+Pines                  & 87 / 360 (24\,\%) \\
+Bits de memoria        & 0 / 1\,677\,312 (0\,\%) \\
+Multiplicadores de 9 bits & 1 / 288 ($<$1\,\%) \\
+PLL                    & 0 / 4 \\
+\midrule
+Fmax (Slow 1200\,mV 85\,$^\circ$C) & 35.12~MHz \\
+Reloj de operación     & 25~MHz \\
+\bottomrule
+\multicolumn{2}{@{}l}{\scriptsize Quartus Prime 21.1.1 Lite Edition.}
+\end{tabular}
+\end{table}
+
+\subsection{Prototipo físico}
+Se conectó la FPGA a la computadora con el software Quartus Prime para programar la tarjeta con los códigos; luego, se conectó con jumpers a la ESP32 por los puertos previamente mencionados y la tierra común (Fig.~\ref{fig:montaje}). También se conectó la ESP32 por micro-USB a la PC para iniciar la página web y abrir la red Wi-Fi de la ESP32, para posteriormente conectarse a la red y empezar a enviar los mensajes. Se cifró el mismo mensaje dos veces con el botón de la página web y se obtuvieron dos códigos QR distintos (Fig.~\ref{fig:qr_nonce}); también se cifró con el botón KEY1, y el contador de la FPGA fue aumentando. No se pudieron probar en la placa los casos \texttt{T} y \texttt{B} por cuestiones de tiempo, pero sí se cubrieron en las simulaciones. Al principio, la ESP32 no enviaba nada a la FPGA, pero después de cambiar el cable se logró la transmisión en ambos sentidos. El código QR se pudo leer y el iPhone mostró OK con el mensaje correcto (Fig.~\ref{fig:pagina_iphone}).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.6\columnwidth]{figuras/foto_montaje.jpg}
+\caption{Prototipo: DE10-Lite conectada a la ESP32 por UART (TX, RX y tierra) y al monitor por VGA.}
+\label{fig:montaje}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.48\columnwidth]{figuras/foto_qr_1.jpg}\hfill
+\includegraphics[width=0.48\columnwidth]{figuras/foto_qr_2.jpg}
+\caption{El mismo mensaje cifrado dos veces produce códigos QR distintos. Los displays HEX muestran el número de mensaje (0002 y 0004) y la máscara elegida (2 y 0).}
+\label{fig:qr_nonce}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figuras/pagina_cifrado.jpg}\\[2mm]
+\includegraphics[width=0.75\columnwidth]{figuras/iphone_ok.jpg}
+\caption{Arriba: página de la ESP32 tras cifrar un mensaje. Abajo: resultado del Atajo en el iPhone al escanear el QR auténtico.}
+\label{fig:pagina_iphone}
+\end{figure}
+
+\subsection{Layout del circuito (OpenLane, SKY130)}
+Para explorar la implementación del diseño como circuito integrado, el mismo código de Verilog se llevó a un layout de chip con el flujo abierto OpenLane~\cite{openlane,openroad} y la biblioteca de celdas estándar \texttt{sky130\_fd\_sc\_hd} de SkyWater~\cite{sky130}. El flujo transforma el código en un archivo de fabricación en varias etapas: la síntesis~\cite{yosys} convierte los códigos en una red de compuertas y flip-flops; luego, el floorplan define el tamaño del dado y la distribución de la alimentación. El placement coloca cada celda. Luego, la síntesis del árbol de reloj distribuye el reloj a todos los registros. El routing traza las conexiones metálicas y, al final, se verifica el resultado. Para este proceso se creó un top especializado que mantiene la misma lógica que el original para la FPGA, pero con tres cambios. El reloj de 25~MHz entra directamente por un pin, porque el reloj generado con un flip-flop complica el árbol de reloj. Se cambiaron los registros para que no tengan valores iniciales, ya que un chip arranca con valores aleatorios y depende de un reset externo. Y se cambió el reset, que ahora viene de un pin propio en lugar de KEY0.
+
+Los resultados se muestran en la Tabla~\ref{tab:asic} y en la Fig.~\ref{fig:layout}. El diseño total requirió 119\,710 celdas en un dado de $2.55 \times 2.56$~mm y cumple el reloj de 25~MHz. El primer intento, con 35\,\% de utilización del núcleo, falló por congestión, por lo que se redujo a 20\,\%. Esto refleja la gran cantidad de conexiones del diseño: buses de 128 bits en la parte criptográfica, 20 copias de la S-box por cada núcleo y varias matrices de 1\,089 bits en \texttt{qr\_matrix} que se leen en paralelo. La verificación final no encontró violaciones de las reglas de diseño (DRC) ni en Magic ni en KLayout, lo que significa que la geometría cumple con las reglas de fabricación del proceso. La comprobación LVS resultó exitosa, lo que indica que el circuito extraído del diseño (layout) coincide exactamente con la lista de conexiones (netlist) sintetizada. Por último, OpenLane reportó 825 pines y 692 redes con advertencias de tipo antena.
+
+\begin{table}[!t]
+\caption{Resultados del flujo OpenLane (sky130\_fd\_sc\_hd)}
+\label{tab:asic}
+\centering
+\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+Métrica & Valor \\
+\midrule
+Celdas estándar                & 119\,710 \\
+Área del dado                  & 2.55 $\times$ 2.56~mm (6.51~mm$^2$) \\
+Utilización del núcleo / densidad & 20\,\% / 0.30 \\
+Reloj                          & 25~MHz (40~ns) \\
+Setup / hold (esquina típica)  & Sin violaciones \\
+DRC (Magic y KLayout)          & 0 violaciones \\
+LVS                            & Correcto (148\,121 redes) \\
+Antena (pines / redes)         & 825 / 692 avisos \\
+Longitud de cable / vías       & 8.48~m / 1\,111\,249 \\
+Tiempo de ejecución            & 3~h (8 núcleos, 16~GB) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.32\textwidth]{figuras/1_chip_completo.png}\hfill
+\includegraphics[width=0.32\textwidth]{figuras/2_filas_y_cables.png}\hfill
+\includegraphics[width=0.32\textwidth]{figuras/3_celdas.png}
+\caption{Layout en SKY130: (a) dado completo, capas de metal; (b) filas de celdas estándar; (c) celdas individuales.}
+\label{fig:layout}
+\end{figure*}
+
+% -------------------------------------------------------------------
+\section{Análisis comparativo}
+El núcleo AES-GCM de este trabajo procesa un bloque de 16 bytes en 300 ciclos (12~$\mu$s), lo que equivale a un throughput de aproximadamente 10.7~Mb/s. En comparación, la mejor arquitectura de Lemsitzer et al.~\cite{lemsitzer2007} alcanza 15.3~Gb/s, unas 1\,400 veces más. Sin embargo, no se pueden comparar directamente, por tres razones. Primero, las plataformas son distintas: ellos utilizan una Virtex-4 FX100 de gama alta, cuyos recursos se miden en slices, mientras que la MAX 10 se mide en elementos lógicos, por lo que las cifras de área no son equivalentes. Segundo, el alcance es diferente: mientras que los 37\,071 elementos lógicos de este diseño incluyen dos núcleos AES-GCM, la codificación Base64, la generación del código QR, la salida VGA y la comunicación UART, los trabajos de Lemsitzer et al.~\cite{lemsitzer2007} y Zhou et al.~\cite{zhou2007} implementan únicamente el núcleo criptográfico. Tercero, los objetivos son distintos: ellos buscan cifrar canales de comunicación de alta velocidad, y este sistema genera una etiqueta cada vez que se prepara un paquete, con segundos de diferencia entre una y otra. Para esta aplicación, 10.7~Mb/s es suficiente, la parte criptográfica ocupa apenas el 1\,\% del tiempo de cifrado, y la latencia total de aproximadamente 8~ms se debe a la UART, no a la FPGA. Por eso se priorizó el área sobre la velocidad, con una ronda de AES por ciclo y un multiplicador de un bit por ciclo. Por último, este diseño también se llevó a un layout en SKY130 con un área de 6.51~mm$^2$ y 119\,710 celdas estándar, lo que muestra que el sistema completo podría fabricarse como un circuito integrado.
+
+% -------------------------------------------------------------------
+\section{Conclusiones y trabajo futuro}
+En este proyecto se implementó en una FPGA MAX 10 un sistema completo de etiquetado para la trazabilidad de residuos peligrosos. Todo el procesamiento ocurre en hardware: cifrado autenticado AES-128-GCM, codificación Base64, generación de un código QR versión 4-M con corrección Reed-Solomon y selección de máscara, despliegue por VGA y verificación del descifrado. La ESP32 solo funciona como canal de comunicación. La implementación se validó por niveles. El QR generado fue idéntico al de un generador independiente en 5 de 5 casos, y el protocolo UART y la señal VGA se verificaron sobre las salidas del sistema completo. Tal como en las simulaciones, y luego de unos fallos físicos con los cables, la placa funcionó sin problema en las pruebas mostradas en las secciones anteriores. La FPGA cifra y genera el QR en 1.19~ms y descifra en 12.7~$\mu$s, por lo que la latencia del sistema está dominada por la UART y la red inalámbrica, y es imperceptible para el usuario. El diseño ocupa cerca del 74\,\% de los elementos lógicos y alcanza una frecuencia máxima de 35.12~MHz, por lo que opera a 25~MHz con margen. Además, el mismo diseño se llevó a un layout en SKY130 con OpenLane, que cumple el reloj de 25~MHz, no presenta violaciones de DRC y obtuvo un LVS correcto.
+
+El sistema tiene limitaciones conocidas, propias de un prototipo demostrativo. La llave es fija y está escrita en el código, y el contador del nonce se reinicia con cada encendido, por lo que los nonces se repiten entre sesiones. Como se vio en la sección de protocolo, esto permitiría a un atacante despejar la subllave $H$ y falsificar etiquetas. El módulo \texttt{aes\_gcm} solo admite mensajes de un bloque de 16 bytes y no incluye datos adicionales autenticados, lo que impide agregar campos como la fecha o los centros de origen y destino. Además, la misma tarjeta cifra y descifra; en un caso real, cada centro necesitaría su propio dispositivo y una forma segura de compartir la llave, cosa que en este proyecto no se considera. El sistema garantiza que la información de la etiqueta no fue alterada, pero no puede detectar que un QR auténtico se copie a otro paquete, ni prueba que el residuo físico fue tratado correctamente. En cuanto al hardware, el diseño usa tres cuartas partes de la FPGA, porque todo se implementó con lógica, incluidas las 40 S-box, y el layout presenta avisos de antena y solo se verificó en la esquina típica de operación.
+
+Como trabajo futuro, la mejora más importante es evitar la repetición del nonce, ya sea guardando el contador en la memoria interna de la tarjeta o cambiando de llave en cada encendido, junto con almacenar la llave de forma protegida. En segundo lugar, se plantea extender \texttt{aes\_gcm} para procesar datos adicionales, de modo que la fecha y los centros de origen y destino viajen protegidos por la etiqueta, sin aumentar el mensaje cifrado. También se propone separar el sistema en un dispositivo emisor y uno verificador, y complementar el escaneo con una revisión física del lote. Finalmente, para una eventual fabricación del chip, habría que corregir los avisos de antena con diodos de protección y verificar el timing en las esquinas lenta y rápida.
+
+% -------------------------------------------------------------------
+\section*{Repositorio}
+El código, los bancos de prueba, los archivos de Quartus, el firmware de la ESP32 y los resultados de OpenLane están en
+\url{https://github.com/PFunes19/fpga-aes-gcm-qr}.
+
+\section*{Uso de herramientas de inteligencia artificial}
+En este proyecto se utilizaron herramientas de inteligencia artificial generativa como apoyo, principalmente Claude (Anthropic). Se usó para ayudar a escribir y depurar parte de los módulos de Verilog a partir de los requisitos y decisiones del autor, para generar los bancos de prueba y los vectores de referencia con OpenSSL y ejecutar las simulaciones, para desarrollar el firmware de la ESP32 y configurar el flujo de OpenLane.
+
+En el reporte, Claude elaboró la plantilla de LaTeX, las tablas, el diagrama de bloques y el archivo de referencias. Además, se usó como apoyo para redactar los borradores de algunas secciones del documento, y revisó la ortografía y el formato del mismo.
+
+Por su parte, el autor definió el enfoque del proyecto y sus decisiones de diseño, como la aplicación a residuos peligrosos y el formato del mensaje; realizó el montaje físico, las conexiones, la compilación en Quartus, el Atajo del iPhone y las pruebas en la placa, y redactó, revisó, corrigió y validó con los datos del proyecto todo el contenido generado. El autor asume la responsabilidad del contenido final y es capaz de explicar el funcionamiento de cada parte del sistema.
+
+% -------------------------------------------------------------------
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

@@ -1,0 +1,42 @@
+% Diagrama de bloques del sistema (TikZ). Se incluye con \input{figuras/diagrama_bloques}
+\begin{tikzpicture}[
+    font=\footnotesize,
+    blk/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=3pt},
+    ext/.style={blk, fill=gray!12},
+    fpga/.style={blk, fill=blue!8},
+    arr/.style={-{Stealth[length=2mm]}, semithick},
+    lbl/.style={font=\scriptsize, align=center}
+]
+  % --- Dentro de la FPGA ---
+  \node[fpga, minimum width=18mm] (uart) {UART\\115200 8N1};
+  \node[fpga, right=8mm of uart, minimum width=20mm] (fsm) {FSM de\\control (top)};
+  \node[fpga, above right=4mm and 8mm of fsm, minimum width=44mm] (enc)
+      {\textbf{crypto\_qr\_controller}\\AES-128-GCM $\rightarrow$ Base64 $\rightarrow$ QR 4-M};
+  \node[fpga, below right=4mm and 8mm of fsm, minimum width=44mm] (dec)
+      {\textbf{crypto\_decrypt\_controller}\\Base64$^{-1}$ $\rightarrow$ AES-128-GCM$^{-1}$ + etiqueta};
+  \node[fpga, right=6mm of enc, minimum width=14mm] (vga) {VGA\\640$\times$480};
+  \node[fpga, below=3mm of fsm, minimum width=20mm] (io) {KEY, SW,\\LEDR, HEX};
+
+  \node[draw, dashed, rounded corners, inner sep=4mm,
+        fit=(uart)(fsm)(enc)(dec)(vga)(io)] (fpgabox) {};
+  \node[anchor=north west, font=\scriptsize\bfseries] at (fpgabox.north west) {FPGA MAX 10 (DE10-Lite)};
+
+  % --- Fuera de la FPGA ---
+  \node[ext, left=12mm of uart, minimum width=16mm] (esp) {ESP32\\Wi-Fi AP};
+  \node[ext, above left=6mm and 6mm of esp] (pc) {Navegador\\(PC)};
+  \node[ext, below left=6mm and 6mm of esp] (ip) {iPhone\\(Atajo)};
+  \node[ext, right=8mm of vga] (mon) {Monitor};
+
+  % --- Conexiones ---
+  \draw[arr, <->] (pc) -- node[lbl, sloped, above] {HTTP} (esp);
+  \draw[arr, <->] (ip) -- node[lbl, sloped, below] {HTTP} (esp);
+  \draw[arr, <->] (esp) -- node[lbl, above] {UART} (uart);
+  \draw[arr, <->] (uart) -- (fsm);
+  \draw[arr] (fsm) |- (enc);
+  \draw[arr] (fsm) |- (dec);
+  \draw[arr] (enc) -- node[lbl, above] {matriz} (vga);
+  \draw[arr] (vga) -- (mon);
+  \draw[arr, <->] (io) -- (fsm);
+  \draw[arr, dashed] (mon.south) |- ([yshift=-5mm]fpgabox.south)
+      node[lbl, below] {escaneo del QR con la c\'amara} -| (ip.south);
+\end{tikzpicture}
